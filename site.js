@@ -75,6 +75,52 @@
     document.getElementById('paint-img').src = 'img/look_' + b.dataset.key + '.webp';
   }));
 
+  // Sneak peeks: peeks/peeks.json lists the open ones, slot by slot (null = still locked). If it can't be read, every slot
+  // stays locked. Its words are only ever put in as text.
+  (async () => {
+    let open;
+    try {
+      const got = await fetch('peeks/peeks.json', { cache: 'no-cache' });
+      if (!got.ok) return;
+      open = (await got.json()).slots;
+    } catch { return; }
+    if (!Array.isArray(open)) return;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const safe = (f) => typeof f === 'string' && /^[\w-]+\.(png|jpg|gif|webp|mp4|webm)$/.test(f);
+    document.querySelectorAll('.slot').forEach((slot, i) => {
+      const peek = open[i];
+      if (!peek || !peek.title || !safe(peek.file)) return;
+      const clip = /\.(mp4|webm)$/.test(peek.file);
+      const pic = document.createElement(clip ? 'video' : 'img');
+      if (peek.w && peek.h) { pic.width = peek.w; pic.height = peek.h; }
+      if (clip) Object.assign(pic, { muted: true, loop: true, playsInline: true, autoplay: !still, controls: still });
+      else pic.alt = peek.title;
+      pic.addEventListener(clip ? 'loadeddata' : 'load', () => {
+        const face = slot.querySelector('.face'), back = face.querySelector('.back'), words = slot.querySelector('.words');
+        const small = document.createElement('small');
+        small.textContent = words.querySelector('h2').textContent;
+        words.querySelector('h2').textContent = peek.title;
+        words.querySelector('p').textContent = peek.text || '';
+        words.prepend(small);
+        slot.classList.add('open');
+        face.prepend(pic);
+        const seen = 'peek-' + peek.file;
+        let old = still;
+        try { old = old || localStorage.getItem(seen); } catch { /* it just turns over again next time */ }
+        if (old) { back.remove(); return; }
+        // the first time someone sees it, the card turns over
+        new IntersectionObserver((hit, watch) => {
+          if (!hit[0].isIntersecting) return;
+          watch.disconnect();
+          setTimeout(() => turnOver(face, () => back.remove()), 500);
+          try { localStorage.setItem(seen, '1'); } catch { /* same */ }
+        }, { threshold: 0.6 }).observe(face);
+      }, { once: true });
+      pic.src = 'peeks/' + (still && safe(peek.still) ? peek.still : peek.file);
+      if (clip) pic.load();
+    });
+  })();
+
   // The three cards on top of Start turn over to other Pokémon, one at a time. Now and then one is shiny.
   // img/deck_n0.webp holds the first five Pokémon side by side, deck_n1 the next five, and so on; deck_s… are the shinies.
   const deal = document.querySelector('.deal');
